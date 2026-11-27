@@ -562,6 +562,8 @@ function step(tsAdvance){
       state.ear ^= 1;
       state.edges++;
       pushScope(state.ear, PHASE_IDX[engine.phase] || 0);
+      // broadcast the raw EAR level so a sibling Z80 can read it as bit 6 of port $FE
+      BUS.send('tape.ear', { level: state.ear, phase: engine.phase });
       // stripe colour on edges during PILOT/SYNC/HEADER/DATA
       if (engine.phase === 'PILOT' || engine.phase === 'HEADER' || engine.phase === 'DATA' || engine.phase === 'SYNC'){
         state.stripeCol = state.ear ? 1 : 0;
