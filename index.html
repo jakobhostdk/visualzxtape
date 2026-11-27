@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VISUAL ZX TAPE — PHOSPHOR LAB</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&family=Major+Mono+Display&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#07100b; --bg-2:#0b1a12; --panel:#0d1a13; --panel-2:#112418;
+    --grid:rgba(60,180,120,.08);
+    --amber:#ffb000; --amber-dim:#a07000;
+    --phos:#4df28a; --phos-dim:#1f6b3a; --phos-hot:#c9ffde;
+    --cyan:#6ad2ff; --red:#ff4a4a; --magenta:#ff7adb;
+    --ink:#d9ffe6; --ink-dim:#6fa184;
+    --rule:#214a32; --scan:rgba(77,242,138,.035);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;
+    background:radial-gradient(1200px 800px at 20% -10%, #0e2419 0%, var(--bg) 60%) fixed, var(--bg);
+    color:var(--ink); font-family:'Share Tech Mono', ui-monospace, monospace;
+    font-size:13px; letter-spacing:.02em; overflow:hidden; user-select:none}
+  body::before{content:""; position:fixed; inset:0; pointer-events:none; z-index:60;
+    background:repeating-linear-gradient(0deg, transparent 0 2px, var(--scan) 2px 3px),
+      radial-gradient(1200px 800px at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%);
+    mix-blend-mode:screen}
+
+  .app{display:grid; grid-template-rows:46px 1fr 28px; height:100%}
+  header.top{display:flex; align-items:center; gap:24px; padding:0 18px;
+    border-bottom:1px solid var(--rule);
+    background:linear-gradient(180deg, #0b1a13 0%, #091510 100%);
+    position:relative}
+  header.top::after{content:""; position:absolute; left:0; right:0; bottom:-1px; height:1px;
+    background:linear-gradient(90deg, transparent, var(--phos) 50%, transparent); opacity:.6}
+  .brand{font-family:'Major Mono Display', monospace;
+    color:var(--phos); text-shadow:0 0 12px rgba(77,242,138,.55);
+    font-size:18px; letter-spacing:.18em}
+  .brand .dot{color:var(--amber); text-shadow:0 0 10px rgba(255,176,0,.6)}
+  .meter{display:flex; align-items:baseline; gap:8px; color:var(--ink-dim);
+    font-size:11px; text-transform:uppercase; letter-spacing:.2em}
+  .meter b{font-family:'VT323', monospace; color:var(--amber);
+    font-size:20px; letter-spacing:.05em; text-shadow:0 0 8px rgba(255,176,0,.5);
+    min-width:4ch; text-align:right}
+  .meter.phos b{color:var(--phos); text-shadow:0 0 8px rgba(77,242,138,.6)}
+  .status-dot{width:8px; height:8px; border-radius:50%;
+    background:var(--phos); box-shadow:0 0 10px var(--phos);
+    animation:breathe 1.6s ease-in-out infinite}
+  .status-dot.halt{background:var(--red); box-shadow:0 0 10px var(--red); animation:none}
+  .status-dot.idle{background:var(--amber); box-shadow:0 0 10px var(--amber); animation:none}
+  @keyframes breathe{50%{opacity:.4}}
+  .spacer{flex:1}
+  .legend{font-size:10px; letter-spacing:.3em; color:var(--ink-dim); text-transform:uppercase}
+
+  main{display:grid; grid-template-columns:360px 1fr 340px; gap:1px;
+    background:var(--rule); min-height:0}
+  main > section{background:var(--panel); display:flex; flex-direction:column; min-height:0; position:relative}
+  .panel-head{display:flex; align-items:center; gap:10px; padding:10px 14px;
+    border-bottom:1px solid var(--rule);
+    background:linear-gradient(180deg, #0d1a13 0%, #0a1510 100%);
+    text-transform:uppercase; letter-spacing:.3em; font-size:10px; color:var(--phos)}
+  .panel-head .tag{font-family:'VT323', monospace;
+    background:var(--phos); color:#001609;
+    padding:1px 6px; letter-spacing:.1em; font-size:13px; text-shadow:none}
+  .panel-head .ghost{color:var(--ink-dim); letter-spacing:.2em; margin-left:auto}
+
+  /* LEFT · reference */
+  .left{overflow:auto}
+  .doc{padding:14px 16px; line-height:1.55}
+  .doc h3{font-family:'Major Mono Display', monospace; color:var(--phos);
+    font-size:11px; letter-spacing:.3em; margin:14px 0 8px;
+    text-shadow:0 0 8px rgba(77,242,138,.4)}
+  .doc h3:first-child{margin-top:0}
+  .doc p{color:var(--ink-dim); margin:6px 0; font-size:12px}
+  .doc .k{color:var(--amber); font-family:'VT323'; font-size:16px; letter-spacing:.05em}
+  .doc .m{color:var(--phos); font-family:'VT323'; font-size:16px}
+  .doc .c{color:var(--cyan); font-family:'VT323'; font-size:16px}
+  .doc .kv{display:grid; grid-template-columns:100px 1fr; gap:4px 10px; margin:4px 0}
+  .doc .kv > span:nth-child(odd){color:var(--phos-dim); font-size:10px;
+    letter-spacing:.3em; text-transform:uppercase; align-self:center}
+  .doc .kv > span:nth-child(even){color:var(--ink); font-family:'VT323'; font-size:14px}
+
+  /* CENTER · scope + border */
+  .center{display:flex; flex-direction:column}
+  .scope-wrap{flex:1; position:relative; overflow:hidden; padding:14px 16px;
+    background:radial-gradient(ellipse 80% 60% at 50% 48%, #0f2318 0%, #07100b 70%), var(--panel)}
+  .scope-wrap::before{content:""; position:absolute; inset:0;
+    background-image:linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size:28px 28px;
+    mask-image:radial-gradient(ellipse 70% 60% at 50% 50%, black 40%, transparent 85%);
+    -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 50%, black 40%, transparent 85%);
+    opacity:.6; pointer-events:none}
+
+  .scope{display:block; width:100%; background:#040807;
+    border:1px solid var(--rule); position:relative}
+  .scope canvas{display:block; width:100%; height:100%}
+
+  .zxscr{margin-top:14px; display:flex; align-items:center; justify-content:center;
+    padding:6px; background:#040807;
+    border:1px solid var(--rule); position:relative}
+  .zxscr canvas{image-rendering:pixelated; max-width:100%; max-height:120px;
+    box-shadow:0 0 0 1px var(--rule), 0 0 20px rgba(77,242,138,.1) inset;
+    background:#000}
+  .zxscr .lbl{position:absolute; left:10px; top:10px;
+    color:var(--phos-dim); font-size:9px; letter-spacing:.3em; text-transform:uppercase}
+
+  .controls{display:flex; gap:8px; padding:10px 14px; background:var(--panel-2);
+    border-top:1px solid var(--rule)}
+  .controls button{font:inherit; font-size:10px; letter-spacing:.3em; text-transform:uppercase;
+    background:var(--panel-2); color:var(--ink); border:1px solid var(--rule);
+    padding:7px 14px; cursor:pointer; transition:.15s}
+  .controls button:hover{color:var(--phos); border-color:var(--phos)}
+  .controls button.load{color:var(--amber)}
+  .controls button.load:hover{background:#231806; color:#ffd56b; border-color:var(--amber)}
+  .controls button.stop{color:var(--red)}
+  .controls button.stop:hover{border-color:var(--red)}
+  .controls .speed{margin-left:auto; display:flex; align-items:center; gap:10px;
+    font-size:10px; letter-spacing:.25em; text-transform:uppercase; color:var(--ink-dim)}
+  .controls input[type=range]{width:160px; -webkit-appearance:none; appearance:none; background:transparent}
+  .controls input[type=range]::-webkit-slider-runnable-track{height:2px; background:var(--rule)}
+  .controls input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; appearance:none;
+    width:12px; height:12px; margin-top:-5px;
+    background:var(--amber); border-radius:50%; box-shadow:0 0 10px var(--amber)}
+  .controls .speed .v{color:var(--amber); font-family:'VT323'; font-size:16px; min-width:3ch}
+
+  /* RIGHT · state */
+  .right{overflow:auto}
+  .cards{padding:12px; display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  .card{position:relative; background:#081510; border:1px solid var(--rule); padding:6px 8px 8px}
+  .card .lbl{font-size:9px; letter-spacing:.3em; text-transform:uppercase; color:var(--ink-dim)}
+  .card .val{font-family:'VT323'; font-size:20px; color:var(--phos);
+    text-shadow:0 0 10px rgba(77,242,138,.5); letter-spacing:.05em}
+  .card.amb .val{color:var(--amber); text-shadow:0 0 8px rgba(255,176,0,.5)}
+  .card.cya .val{color:var(--cyan); text-shadow:0 0 8px rgba(106,210,255,.45)}
+  .card.mag .val{color:var(--magenta); text-shadow:0 0 8px rgba(255,122,219,.5)}
+
+  .phase-strip{margin:12px; border:1px solid var(--rule); background:#081510; padding:10px 12px}
+  .phase-strip .hdr{font-size:9px; letter-spacing:.3em; text-transform:uppercase;
+    color:var(--ink-dim); margin-bottom:8px}
+  .phase-strip .bar{display:flex; height:22px; border:1px solid var(--rule); font-size:10px;
+    letter-spacing:.2em; text-transform:uppercase}
+  .phase-strip .seg{flex:0 0 auto; display:flex; align-items:center; justify-content:center;
+    padding:0 10px; color:var(--ink-dim); border-right:1px solid var(--rule)}
+  .phase-strip .seg.on{background:var(--phos); color:#001609; font-weight:bold}
+  .phase-strip .pilot{flex:3} .phase-strip .sync{flex:1}
+  .phase-strip .header{flex:4} .phase-strip .pause{flex:1}
+  .phase-strip .data{flex:5}
+
+  .hex{margin:12px; border:1px solid var(--rule); background:#061009}
+  .hex .hdr{display:flex; justify-content:space-between; padding:6px 10px;
+    background:var(--panel-2); border-bottom:1px solid var(--rule);
+    font-size:9px; letter-spacing:.3em; text-transform:uppercase; color:var(--ink-dim)}
+  .hex .hdr b{color:var(--phos); font-family:'VT323'; font-size:14px; letter-spacing:.05em}
+  .hex .rows{font-family:'VT323'; font-size:14px; line-height:1.35; padding:6px 0 10px}
+  .hex .row{display:grid; grid-template-columns:50px repeat(8,1fr) 80px;
+    padding:0 10px; align-items:center}
+  .hex .row .adr{color:var(--amber); letter-spacing:.05em}
+  .hex .row .b{color:var(--ink); text-align:center}
+  .hex .row .b.hit{color:#001609; background:var(--phos); text-shadow:none}
+  .hex .row .ascii{color:var(--ink-dim); text-align:right; font-size:12px}
+
+  footer{display:flex; align-items:center; gap:18px; padding:0 18px;
+    border-top:1px solid var(--rule); background:#060e09;
+    font-size:10px; letter-spacing:.25em; text-transform:uppercase; color:var(--ink-dim)}
+  footer b{color:var(--phos); font-family:'VT323'; font-size:14px; letter-spacing:.05em}
+
+  ::-webkit-scrollbar{width:8px; height:8px}
+  ::-webkit-scrollbar-track{background:#06100a}
+  ::-webkit-scrollbar-thumb{background:#1e3a28}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">VISUAL<span class="dot"> · </span>ZX TAPE</div>
+    <div class="meter"><span class="status-dot idle" id="statusDot"></span><span id="statusText">STOPPED</span></div>
+    <div class="meter">PHASE <b id="phaseLbl">—</b></div>
+    <div class="meter">BIT <b id="bitLbl">—</b></div>
+    <div class="meter phos">BYTE <b id="byteLbl">—</b></div>
+    <div class="spacer"></div>
+    <div class="legend">◉ ZX Cassette · 1500 bits/s · EAR + MIC on port &FE</div>
+  </header>
+
+  <main>
+    <section class="left">
+      <div class="panel-head">
+        <span class="tag">01</span>
+        <span>REFERENCE · CASSETTE</span>
+        <span class="ghost">ROM LOADER</span>
+      </div>
+      <div class="doc">
+        <h3>SIGNAL</h3>
+        <p>A square wave on the EAR input, toggled every T‑states listed
+           below. The ROM loader (<span class="k">$0556</span>) counts the
+           pulse length and decides which symbol it just saw.</p>
+
+        <h3>TIMINGS</h3>
+        <div class="kv">
+          <span>pilot</span><span><span class="m">2168 T</span> · ~807 Hz</span>
+          <span>sync‑lo</span><span><span class="m">667 T</span></span>
+          <span>sync‑hi</span><span><span class="m">735 T</span></span>
+          <span>bit 0</span><span><span class="m">855 T</span> half‑cycle</span>
+          <span>bit 1</span><span><span class="m">1710 T</span> half‑cycle</span>
+        </div>
+
+        <h3>BLOCK LAYOUT</h3>
+        <p><span class="k">Flag</span> byte: 0 = header, 255 = data.<br>
+           <span class="k">Payload</span>: bytes MSB first, 8 bits each.<br>
+           <span class="k">Parity</span>: XOR of all bytes including flag.</p>
+
+        <h3>HEADER</h3>
+        <div class="kv">
+          <span>+0</span><span>flag (0)</span>
+          <span>+1</span><span>type 0..3</span>
+          <span>+2–11</span><span>filename (10 chars, padded)</span>
+          <span>+12</span><span>length (word)</span>
+          <span>+14</span><span>param1 (word)</span>
+          <span>+16</span><span>param2 (word)</span>
+          <span>+18</span><span>parity</span>
+        </div>
+
+        <h3>BORDER STRIPES</h3>
+        <p>During LOAD the ROM flips the border between <span class="c">CYAN</span>
+           and <span class="k">BLUE</span> on each edge — the classic
+           "loading stripes" you remember.</p>
+      </div>
+    </section>
+
+    <section class="center">
+      <div class="panel-head">
+        <span class="tag">02</span>
+        <span>SCOPE · EAR INPUT</span>
+        <span class="ghost" id="descLbl">— TAPE STOPPED —</span>
+      </div>
+      <div class="scope-wrap">
+        <div class="scope" style="height:260px"><canvas id="scope" width="1400" height="520"></canvas></div>
+        <div class="zxscr">
+          <span class="lbl">BORDER · LOADING STRIPES</span>
+          <canvas id="stripes" width="320" height="100"></canvas>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="load" id="btnLoad">◉ LOAD ""</button>
+        <button class="stop" id="btnStop">■ STOP</button>
+        <div class="speed">
+          <span>Speed</span>
+          <input type="range" id="speed" min="0" max="100" value="60">
+          <span class="v" id="speedV">4×</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="panel-head">
+        <span class="tag">03</span>
+        <span>DECODER · STATE</span>
+        <span class="ghost">LIVE</span>
+      </div>
+      <div class="cards">
+        <div class="card amb"><div class="lbl">phase</div><div class="val" id="cPhase">IDLE</div></div>
+        <div class="card"><div class="lbl">block</div><div class="val" id="cBlock">—</div></div>
+        <div class="card cya"><div class="lbl">T‑state</div><div class="val" id="cTs">0</div></div>
+        <div class="card"><div class="lbl">edges</div><div class="val" id="cEdges">0</div></div>
+        <div class="card mag"><div class="lbl">byte</div><div class="val" id="cByte">—</div></div>
+        <div class="card"><div class="lbl">bytes done</div><div class="val" id="cDone">0</div></div>
+      </div>
+
+      <div class="phase-strip">
+        <div class="hdr">LOADING SEQUENCE</div>
+        <div class="bar">
+          <div class="seg pilot" id="segPilot">PILOT</div>
+          <div class="seg sync" id="segSync">SYNC</div>
+          <div class="seg header" id="segHeader">HEADER</div>
+          <div class="seg pause" id="segPause">PAUSE</div>
+          <div class="seg data" id="segData">DATA</div>
+        </div>
+      </div>
+
+      <div class="hex">
+        <div class="hdr"><span>DECODED BYTES</span><b id="hexBase">—</b></div>
+        <div class="rows" id="hexRows"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>SYSTEM</span><b id="footSys">— cassette —</b>
+    <span class="spacer" style="flex:1"></span>
+    <span>EAR</span><b id="footEar">LO</b>
+    <span>MIC</span><b id="footMic">LO</b>
+    <span>SOUND</span>
+    <button id="soundBtn" style="font:inherit; font-size:10px; letter-spacing:.3em;
+      text-transform:uppercase; background:transparent; border:1px solid var(--rule);
+      color:var(--ink-dim); padding:3px 10px; cursor:pointer; margin-left:4px">◉ OFF</button>
+  </footer>
+</div>
+
+<script>
+const $ = (s, r=document) => r.querySelector(s);
+const hex = (n, w) => (n>>>0).toString(16).toUpperCase().padStart(w,'0');
+
+/* ─── loading sequence design ─── */
+// Phases: pilot → sync → header → pause → data (→ parity)
+// We synthesize a loader-style loop of pilot pulses, then flip into a
+// decoded stream of header bytes, then data bytes.
+
+const HEADER = (()=>{
+  const bytes = new Uint8Array(19);
+  bytes[0] = 0x00;   // flag = header
+  bytes[1] = 0x03;   // type 3 = CODE
+  const name = 'VISUAL ULA';
+  for (let i=0; i<10; i++) bytes[2+i] = i < name.length ? name.charCodeAt(i) : 0x20;
+  bytes[12] = 0x00; bytes[13] = 0x1B; // length 0x1B00 = 6912
+  bytes[14] = 0x00; bytes[15] = 0x40; // param1 start $4000
+  bytes[16] = 0x00; bytes[17] = 0x80; // param2
+  let parity = 0;
+  for (let i=0; i<18; i++) parity ^= bytes[i];
+  bytes[18] = parity;
+  return bytes;
+})();
+// a chunk of synthetic "data" bytes (a sliver)
+const DATA = (() => {
+  const b = new Uint8Array(256);
+  for (let i=0; i<256; i++) b[i] = (i*17 + 0x5A) & 0xFF;
+  return b;
+})();
+
+/* ─── state ─── */
+const state = {
+  running:false,
+  phase:'IDLE',          // PILOT, SYNC, HEADER, PAUSE, DATA, DONE
+  ts:0,                  // cumulative T-states in current phase
+  edges:0,               // level edges seen (visual)
+  ear:0,                 // 0/1
+  mic:0,                 // 0/1 (we don't drive MIC, show idle)
+  speedMul:4,
+  // byte stream
+  stream:[],             // sequence of bytes to decode
+  streamIdx:0,
+  bitIdx:0,
+  byteVal:0,
+  done:0,
+  decoded:[],
+  // border stripe colour tracker
+  stripeCol:5,
+  stripeT:0,
+};
+
+/* ─── scope canvas ─── */
+const scope = $('#scope'), sctx = scope.getContext('2d');
+const scopeW = scope.width, scopeH = scope.height;
+const SCOPE_LEN = scopeW;
+const scopeBuf = new Int8Array(SCOPE_LEN);        // -1 / +1 waveform
+const phaseBuf = new Uint8Array(SCOPE_LEN);       // per-sample phase for colouring
+const PHASE_COLOR = {
+  PILOT:'#D62816', SYNC:'#CCC82A', HEADER:'#00C7C9',
+  PAUSE:'#1f6b3a', DATA:'#4df28a', DONE:'#CACACA', IDLE:'#1f6b3a',
+};
+
+function pushScope(level, phaseIdx){
+  for (let i=0; i<SCOPE_LEN-1; i++){ scopeBuf[i] = scopeBuf[i+1]; phaseBuf[i] = phaseBuf[i+1]; }
+  scopeBuf[SCOPE_LEN-1] = level ? 1 : -1;
+  phaseBuf[SCOPE_LEN-1] = phaseIdx;
+}
+const PHASE_IDX = { PILOT:1, SYNC:2, HEADER:3, PAUSE:4, DATA:5, DONE:6, IDLE:0 };
+const IDX_PHASE = Object.fromEntries(Object.entries(PHASE_IDX).map(([k,v])=>[v,k]));
+
+function drawScope(){
+  sctx.fillStyle = '#040807';
+  sctx.fillRect(0, 0, scopeW, scopeH);
+  // grid
+  sctx.strokeStyle = 'rgba(60,180,120,.08)';
+  sctx.lineWidth = 1;
+  for (let y=0; y<=4; y++){
+    const yy = (y / 4) * scopeH;
+    sctx.beginPath(); sctx.moveTo(0, yy); sctx.lineTo(scopeW, yy); sctx.stroke();
+  }
+  // trace
+  const hi = scopeH * 0.2, lo = scopeH * 0.8;
+  sctx.lineWidth = 2;
+  let prev = null;
+  for (let x=0; x<scopeW; x++){
+    const lvl = scopeBuf[x];
+    const ph = IDX_PHASE[phaseBuf[x]] || 'IDLE';
+    const col = PHASE_COLOR[ph];
+    sctx.strokeStyle = col;
+    const y = lvl > 0 ? hi : lo;
+    if (prev !== null){
+      sctx.beginPath();
+      sctx.moveTo(x-1, prev === lvl ? y : (lvl > 0 ? lo : hi));
+      sctx.lineTo(x, y);
+      sctx.stroke();
+      if (prev !== lvl){
+        // vertical edge
+        sctx.beginPath();
+        sctx.moveTo(x, hi); sctx.lineTo(x, lo); sctx.stroke();
+      }
+    }
+    prev = lvl;
+  }
+  // phase label along top
+  sctx.font = '10px "Share Tech Mono", monospace';
+  sctx.textBaseline = 'top'; sctx.textAlign = 'left';
+  sctx.fillStyle = '#6fa184';
+  sctx.fillText('+V', 6, 4);
+  sctx.fillStyle = '#6fa184';
+  sctx.fillText('GND', 6, scopeH - 14);
+}
+
+/* ─── stripes canvas (border) ─── */
+const stripes = $('#stripes'), stctx = stripes.getContext('2d');
+const stripeHist = []; // last colours
+function drawStripes(){
+  const w = stripes.width, h = stripes.height;
+  stctx.fillStyle = '#000'; stctx.fillRect(0, 0, w, h);
+  const bars = 40;
+  const colors = ['#0022C7','#00C7C9']; // BLUE / CYAN as the classic loading stripes
+  for (let i=0; i<bars; i++){
+    const c = stripeHist[stripeHist.length - bars + i] || 0;
+    stctx.fillStyle = colors[c];
+    stctx.fillRect(i * (w/bars), 0, (w/bars)+1, h);
+  }
+}
+function pushStripe(c){
+  stripeHist.push(c);
+  if (stripeHist.length > 200) stripeHist.shift();
+}
+
+/* ─── loader engine — produces EAR levels + decoded bytes ─── */
+// We abstract: each "tick" advances a certain number of T-states; depending
+// on phase, we toggle EAR at the right cadence and feed the scope + decoder.
+const T_PILOT = 2168, T_SYNC_LO = 667, T_SYNC_HI = 735, T_BIT0 = 855, T_BIT1 = 1710;
+const CLOCK_HZ = 3500000;
+
+const engine = {
+  phase: 'IDLE',
+  phaseTs: 0,          // ts within current phase
+  phaseTotal: 0,       // phase duration in T-states (decremented from)
+  halfPeriod: 0,       // current half-cycle length in T
+  halfRemaining: 0,    // how many T left until next toggle
+  blockIdx: 0,         // 0 = header, 1 = data
+  bytesPos: 0,         // position within current block's byte array
+  bitPos: 0,           // 7..0
+  currentByte: 0,
+  decodedPreview: [],
+};
+
+function setPhase(p, durationT){
+  engine.phase = p;
+  state.phase = p;
+  engine.phaseTs = 0;
+  engine.phaseTotal = durationT;
+  $('#phaseLbl').textContent = p;
+  $('#cPhase').textContent = p;
+  $('#descLbl').textContent = '— ' + ({
+    PILOT:'PILOT TONE · 807 Hz',
+    SYNC:'SYNC PULSES',
+    HEADER:'HEADER BLOCK',
+    PAUSE:'PAUSE 1000 ms',
+    DATA:'DATA BLOCK',
+    DONE:'LOADED',
+    IDLE:'TAPE STOPPED',
+  }[p] || p) + ' —';
+  [['segPilot','PILOT'],['segSync','SYNC'],['segHeader','HEADER'],['segPause','PAUSE'],['segData','DATA']]
+    .forEach(([id,name]) => { $('#'+id).classList.toggle('on', p === name); });
+}
+
+function startLoad(){
+  state.running = true;
+  state.ts = 0; state.edges = 0; state.done = 0; state.decoded = [];
+  engine.blockIdx = 0; engine.bytesPos = 0; engine.bitPos = 7;
+  engine.currentByte = HEADER[0];
+  engine.halfPeriod = T_PILOT; engine.halfRemaining = T_PILOT;
+  setPhase('PILOT', 8063 * T_PILOT);   // ~5s pilot for header
+  $('#statusText').textContent = 'LOADING';
+  $('#statusDot').className = 'status-dot';
+  $('#cBlock').textContent = 'HEADER';
+  $('#hexBase').textContent = 'HEADER';
+}
+function stopLoad(){
+  state.running = false;
+  setPhase('IDLE', 0);
+  $('#statusText').textContent = 'STOPPED';
+  $('#statusDot').className = 'status-dot idle';
+  $('#cBlock').textContent = '—';
+}
+
+/* ─── audio ─── */
+const audio = { ctx:null, osc:null, gate:null };
+function enableAudio(){
+  if (audio.ctx) return;
+  const C = window.AudioContext || window.webkitAudioContext;
+  audio.ctx = new C();
+  audio.gate = audio.ctx.createGain();
+  audio.gate.gain.value = 0;
+  audio.gate.connect(audio.ctx.destination);
+  audio.osc = audio.ctx.createOscillator();
+  audio.osc.type = 'square';
+  audio.osc.frequency.value = 807; // pilot tone
+  audio.osc.connect(audio.gate);
+  audio.osc.start();
+}
+$('#soundBtn').addEventListener('click', () => {
+  if (!audio.ctx){
+    enableAudio();
+    $('#soundBtn').style.color = 'var(--phos)';
+    $('#soundBtn').style.borderColor = 'var(--phos)';
+    $('#soundBtn').textContent = '◉ ON';
+  } else {
+    if (audio.ctx.state === 'suspended') audio.ctx.resume();
+    else audio.ctx.suspend();
+    const on = audio.ctx.state === 'running';
+    $('#soundBtn').style.color = on ? 'var(--phos)' : 'var(--ink-dim)';
+    $('#soundBtn').style.borderColor = on ? 'var(--phos)' : 'var(--rule)';
+    $('#soundBtn').textContent = on ? '◉ ON' : '◉ OFF';
+  }
+});
+
+function setAudioFreq(hz){
+  if (audio.ctx){
+    audio.osc.frequency.setTargetAtTime(hz, audio.ctx.currentTime, 0.005);
+  }
+}
+function setAudioGain(v){
+  if (audio.ctx){
+    audio.gate.gain.setTargetAtTime(v, audio.ctx.currentTime, 0.001);
+  }
+}
+
+/* ─── stepper — advance by T-states per animation tick ─── */
+function step(tsAdvance){
+  while (tsAdvance > 0 && state.running){
+    const take = Math.min(tsAdvance, engine.halfRemaining);
+    engine.halfRemaining -= take;
+    engine.phaseTs += take;
+    state.ts = engine.phaseTs;
+    tsAdvance -= take;
+
+    if (engine.halfRemaining <= 0){
+      // toggle EAR level
+      state.ear ^= 1;
+      state.edges++;
+      pushScope(state.ear, PHASE_IDX[engine.phase] || 0);
+      // stripe colour on edges during PILOT/SYNC/HEADER/DATA
+      if (engine.phase === 'PILOT' || engine.phase === 'HEADER' || engine.phase === 'DATA' || engine.phase === 'SYNC'){
+        state.stripeCol = state.ear ? 1 : 0;
+        pushStripe(state.stripeCol);
+      }
+      // next half cycle length depends on phase
+      if (engine.phase === 'PILOT'){
+        engine.halfPeriod = T_PILOT;
+        setAudioFreq(807);
+      } else if (engine.phase === 'SYNC'){
+        // emit sync-lo then sync-hi, then advance to header
+        if (engine.phaseTs < T_SYNC_LO + T_SYNC_HI){
+          engine.halfPeriod = engine.phaseTs < T_SYNC_LO ? T_SYNC_LO : T_SYNC_HI;
+        } else {
+          // header starts
+          engine.blockIdx = 0;
+          engine.bytesPos = 0; engine.bitPos = 7;
+          engine.currentByte = HEADER[0];
+          const totalBits = HEADER.length * 8;
+          setPhase('HEADER', totalBits * 2 * T_BIT0 /* approx */);
+          $('#cBlock').textContent = 'HEADER';
+          $('#hexBase').textContent = 'HEADER';
+          state.decoded = []; state.done = 0;
+          engine.halfPeriod = (engine.currentByte & 0x80) ? T_BIT1 : T_BIT0;
+          continue;
+        }
+      } else if (engine.phase === 'HEADER' || engine.phase === 'DATA'){
+        // after both half-cycles of a bit, move to next bit
+        // we treat each toggle as one half-cycle; two toggles = one bit
+        const bytes = engine.phase === 'HEADER' ? HEADER : DATA;
+        // decide half-period based on current bit
+        const bitVal = (engine.currentByte >> engine.bitPos) & 1;
+        engine.halfPeriod = bitVal ? T_BIT1 : T_BIT0;
+        // every second toggle, advance bit
+        engine.toggleCounter = (engine.toggleCounter || 0) + 1;
+        if (engine.toggleCounter % 2 === 0){
+          engine.bitPos--;
+          if (engine.bitPos < 0){
+            // byte done
+            state.decoded.push(engine.currentByte);
+            state.done++;
+            $('#byteLbl').textContent = hex(engine.currentByte, 2);
+            $('#cByte').textContent = hex(engine.currentByte, 2);
+            $('#cDone').textContent = state.done;
+            engine.bytesPos++;
+            if (engine.bytesPos >= bytes.length){
+              if (engine.phase === 'HEADER'){
+                setPhase('PAUSE', 1000 * (CLOCK_HZ/1000));
+                $('#cBlock').textContent = 'PAUSE';
+                state.ear = 0;
+                setAudioGain(0);
+                continue;
+              } else {
+                setPhase('DONE', 0);
+                state.running = false;
+                $('#statusText').textContent = 'LOADED';
+                $('#statusDot').className = 'status-dot idle';
+                $('#cBlock').textContent = 'DONE';
+                setAudioGain(0);
+                continue;
+              }
+            }
+            engine.currentByte = bytes[engine.bytesPos];
+            engine.bitPos = 7;
+          }
+          const nextBit = (engine.currentByte >> engine.bitPos) & 1;
+          engine.halfPeriod = nextBit ? T_BIT1 : T_BIT0;
+        }
+        setAudioFreq(engine.halfPeriod === T_BIT1 ? 1023 : 2044);
+      } else if (engine.phase === 'PAUSE'){
+        engine.halfPeriod = 10000;
+      }
+      engine.halfRemaining = engine.halfPeriod;
+    }
+
+    // phase transitions
+    if (engine.phase === 'PILOT' && engine.phaseTs >= engine.phaseTotal){
+      setPhase('SYNC', T_SYNC_LO + T_SYNC_HI);
+      engine.halfPeriod = T_SYNC_LO; engine.halfRemaining = T_SYNC_LO;
+      setAudioFreq(2624);
+    } else if (engine.phase === 'PAUSE' && engine.phaseTs >= engine.phaseTotal){
+      // start data block with its own pilot
+      engine.blockIdx = 1;
+      engine.bytesPos = 0; engine.bitPos = 7;
+      engine.currentByte = DATA[0];
+      engine.halfPeriod = T_PILOT; engine.halfRemaining = T_PILOT;
+      setPhase('DATA', DATA.length * 8 * 2 * T_BIT0);
+      $('#cBlock').textContent = 'DATA';
+      $('#hexBase').textContent = 'DATA';
+      state.decoded = []; state.done = 0;
+      setAudioFreq(807);
+    }
+  }
+  // audio gating based on ear
+  setAudioGain(state.running && state.ear ? 0.08 : 0);
+}
+
+/* speed slider */
+const speedEl = $('#speed');
+const speedV = $('#speedV');
+function updateSpeed(){
+  const v = Number(speedEl.value);
+  // 1x..32x log
+  state.speedMul = Math.round(Math.pow(2, v/20));
+  speedV.textContent = state.speedMul + '×';
+}
+speedEl.addEventListener('input', updateSpeed);
+updateSpeed();
+
+/* main loop: ~60 Hz */
+let last = performance.now();
+function loop(now){
+  const dtMs = Math.min(100, now - last);
+  last = now;
+  if (state.running){
+    // advance T-states; one "real" second = CLOCK_HZ T. We speed-multiply.
+    const advance = ((dtMs / 1000) * CLOCK_HZ * state.speedMul) | 0;
+    step(advance);
+  }
+  drawScope();
+  drawStripes();
+  // footer
+  $('#footEar').textContent = state.ear ? 'HI' : 'LO';
+  $('#footMic').textContent = state.mic ? 'HI' : 'LO';
+  $('#cTs').textContent = state.ts;
+  $('#cEdges').textContent = state.edges;
+  // decoded hex preview (last 48 bytes)
+  const rows = $('#hexRows');
+  const bytes = state.decoded.slice(-48);
+  let out = '';
+  for (let r=0; r<6; r++){
+    const start = r*8;
+    if (start >= bytes.length) break;
+    let cells = `<div class="adr">+${hex(start,2)}</div>`;
+    let ascii = '';
+    for (let c=0; c<8; c++){
+      const i = start + c;
+      if (i < bytes.length){
+        cells += `<div class="b">${hex(bytes[i],2)}</div>`;
+        const ch = bytes[i];
+        ascii += (ch >= 0x20 && ch < 0x7F) ? String.fromCharCode(ch) : '.';
+      } else {
+        cells += `<div class="b" style="opacity:.2">··</div>`;
+      }
+    }
+    out += `<div class="row">${cells}<div class="ascii">${ascii}</div></div>`;
+  }
+  rows.innerHTML = out || '<div style="padding:10px; color:var(--phos-dim); font-size:11px; letter-spacing:.3em">press LOAD to begin</div>';
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+$('#btnLoad').addEventListener('click', startLoad);
+$('#btnStop').addEventListener('click', stopLoad);
+</script>
+</body>
+</html>
