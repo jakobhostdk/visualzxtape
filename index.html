@@ -302,6 +302,24 @@
 const $ = (s, r=document) => r.querySelector(s);
 const hex = (n, w) => (n>>>0).toString(16).toUpperCase().padStart(w,'0');
 
+/* ─── BUS ─── */
+const BUS = (() => {
+  const ID = 'tape';
+  const listeners = new Map();
+  function send(t, data){
+    try { window.parent.postMessage({ t, data, from:ID }, '*'); } catch(_){}
+  }
+  function on(t, cb){ listeners.set(t, cb); }
+  window.addEventListener('message', e => {
+    const m = e.data;
+    if (!m || typeof m !== 'object' || !m.t || m.from === ID) return;
+    const cb = listeners.get(m.t);
+    if (cb) cb(m.data, m);
+  });
+  send('hello', { role:'cassette · ear/mic' });
+  return { send, on };
+})();
+
 /* ─── loading sequence design ─── */
 // Phases: pilot → sync → header → pause → data (→ parity)
 // We synthesize a loader-style loop of pilot pulses, then flip into a
@@ -548,6 +566,8 @@ function step(tsAdvance){
       if (engine.phase === 'PILOT' || engine.phase === 'HEADER' || engine.phase === 'DATA' || engine.phase === 'SYNC'){
         state.stripeCol = state.ear ? 1 : 0;
         pushStripe(state.stripeCol);
+        // drive the sibling ULA's border — the ROM loader does this on every edge
+        BUS.send('ula.border', { color: state.stripeCol ? 5 : 1 });
       }
       // next half cycle length depends on phase
       if (engine.phase === 'PILOT'){
@@ -698,6 +718,20 @@ requestAnimationFrame(loop);
 
 $('#btnLoad').addEventListener('click', startLoad);
 $('#btnStop').addEventListener('click', stopLoad);
+
+/* ─── bus hooks ─── */
+BUS.on('kbd.press', d => {
+  // on the Spectrum, LOAD "" is SYM SHIFT + J then ENTER. For the demo any
+  // J press from a sibling kbd kicks the tape off.
+  if (!state.running && d && d.key === 'J') startLoad();
+  if (state.running && d && d.key === 'SPC') stopLoad(); // BREAK
+});
+/* Broadcast phase / ear transitions so siblings can react (future hooks). */
+const _setPhaseInner = setPhase;
+setPhase = function(p, dur){
+  _setPhaseInner(p, dur);
+  BUS.send('tape.phase', { phase:p });
+};
 </script>
 </body>
 </html>
