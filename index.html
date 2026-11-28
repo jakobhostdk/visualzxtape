@@ -244,6 +244,8 @@
       </div>
       <div class="controls">
         <button class="load" id="btnLoad">◉ LOAD ""</button>
+        <button class="load" id="btnFile">◎ FILE…</button>
+        <input type="file" id="tapeFile" accept=".tap,.TAP" style="display:none">
         <button class="stop" id="btnStop">■ STOP</button>
         <div class="speed">
           <span>Speed</span>
@@ -335,31 +337,66 @@ function makeBus(ID, roleDesc){
   return { send, on };
 }
 
-/* ─── loading sequence design ─── */
-// Phases: pilot → sync → header → pause → data (→ parity)
-// We synthesize a loader-style loop of pilot pulses, then flip into a
-// decoded stream of header bytes, then data bytes.
+/* ─── tape source ─── */
+// A real .tap file is a sequence of blocks; each starts with a 2-byte
+// little-endian length followed by that many data bytes. Byte 0 of each
+// block is the flag: <0x80 = header, >=0x80 = data. Last byte is XOR
+// parity. We feed each block through the loader engine as a real
+// Spectrum ROM loader would see it.
+function parseTAP(buf){
+  const u = new Uint8Array(buf);
+  const blocks = [];
+  let p = 0;
+  while (p + 2 <= u.length){
+    const len = u[p] | (u[p+1] << 8);
+    p += 2;
+    if (!len || p + len > u.length) break;
+    const bytes = u.slice(p, p + len);
+    p += len;
+    blocks.push({ flag: bytes[0], isHeader: bytes[0] < 0x80, bytes });
+  }
+  return blocks;
+}
 
-const HEADER = (()=>{
-  const bytes = new Uint8Array(19);
-  bytes[0] = 0x00;   // flag = header
-  bytes[1] = 0x03;   // type 3 = CODE
+// Pretty-print a header block (type / name / length / params).
+function describeHeader(bytes){
+  if (bytes.length < 19 || bytes[0] !== 0x00) return null;
+  const type = bytes[1];
+  const typeName = ['PROGRAM','NUM ARRAY','CHR ARRAY','CODE'][type] || '?';
+  let name = '';
+  for (let i=0; i<10; i++) name += String.fromCharCode(bytes[2+i]);
+  const length = bytes[12] | (bytes[13] << 8);
+  const p1 = bytes[14] | (bytes[15] << 8);
+  const p2 = bytes[16] | (bytes[17] << 8);
+  return { type, typeName, name: name.trim(), length, p1, p2 };
+}
+
+// Demo tape — plays if the user clicks LOAD "" without picking a file.
+function demoBlocks(){
+  const header = new Uint8Array(19);
+  header[0] = 0x00; header[1] = 0x03;
   const name = 'VISUAL ULA';
-  for (let i=0; i<10; i++) bytes[2+i] = i < name.length ? name.charCodeAt(i) : 0x20;
-  bytes[12] = 0x00; bytes[13] = 0x1B; // length 0x1B00 = 6912
-  bytes[14] = 0x00; bytes[15] = 0x40; // param1 start $4000
-  bytes[16] = 0x00; bytes[17] = 0x80; // param2
-  let parity = 0;
-  for (let i=0; i<18; i++) parity ^= bytes[i];
-  bytes[18] = parity;
-  return bytes;
-})();
-// a chunk of synthetic "data" bytes (a sliver)
-const DATA = (() => {
-  const b = new Uint8Array(256);
-  for (let i=0; i<256; i++) b[i] = (i*17 + 0x5A) & 0xFF;
-  return b;
-})();
+  for (let i=0; i<10; i++) header[2+i] = i < name.length ? name.charCodeAt(i) : 0x20;
+  header[12] = 0x00; header[13] = 0x1B;
+  header[14] = 0x00; header[15] = 0x40;
+  header[16] = 0x00; header[17] = 0x80;
+  let p = 0; for (let i=0; i<18; i++) p ^= header[i]; header[18] = p;
+  const data = new Uint8Array(258);
+  data[0] = 0xFF;
+  for (let i=0; i<256; i++) data[1+i] = (i*17 + 0x5A) & 0xFF;
+  let dp = 0; for (let i=0; i<257; i++) dp ^= data[i]; data[257] = dp;
+  return [
+    { flag:0x00, isHeader:true,  bytes:header },
+    { flag:0xFF, isHeader:false, bytes:data   },
+  ];
+}
+
+// Current tape — a sequence of blocks, index into it, and metadata.
+const tape = {
+  blocks: demoBlocks(),
+  name:   '(demo tape)',
+  idx:    0,
+};
 
 /* ─── state ─── */
 const state = {
@@ -501,17 +538,52 @@ function setPhase(p, durationT){
     .forEach(([id,name]) => { $('#'+id).classList.toggle('on', p === name); });
 }
 
-function startLoad(){
-  state.running = true;
-  state.ts = 0; state.edges = 0; state.done = 0; state.decoded = [];
-  engine.blockIdx = 0; engine.bytesPos = 0; engine.bitPos = 7;
-  engine.currentByte = HEADER[0];
+function currentBlockBytes(){
+  const b = tape.blocks[tape.idx];
+  return b ? b.bytes : new Uint8Array(0);
+}
+
+function beginBlock(idx){
+  tape.idx = idx;
+  const block = tape.blocks[idx];
+  if (!block){ finishLoad(); return; }
+  engine.bytesPos = 0; engine.bitPos = 7;
+  engine.currentByte = block.bytes[0];
+  engine.toggleCounter = 0;
   engine.halfPeriod = T_PILOT; engine.halfRemaining = T_PILOT;
-  setPhase('PILOT', 8063 * T_PILOT);   // ~5s pilot for header
-  $('#statusText').textContent = 'LOADING';
+  const pilotPulses = block.isHeader ? 8063 : 3223;
+  setPhase('PILOT', pilotPulses * T_PILOT);
+  state.decoded = []; state.done = 0;
+  const label = block.isHeader ? 'HEADER' : 'DATA';
+  $('#cBlock').textContent = label + ' ' + (idx+1) + '/' + tape.blocks.length;
+  $('#hexBase').textContent = label;
+  // Describe header blocks on the fly.
+  if (block.isHeader){
+    const h = describeHeader(block.bytes);
+    if (h) $('#footSys').textContent =
+      `block ${idx+1}: ${h.typeName} "${h.name}" ${h.length} B @ $${h.p1.toString(16).toUpperCase().padStart(4,'0')}`;
+  } else {
+    $('#footSys').textContent = `block ${idx+1}: DATA (${block.bytes.length} B)`;
+  }
+}
+
+function finishLoad(){
+  state.running = false;
+  setPhase('DONE', 0);
+  $('#statusText').textContent = 'LOADED';
+  $('#statusDot').className = 'status-dot idle';
+  $('#cBlock').textContent = 'DONE';
+  setAudioGain(0);
+  BUS.send('tape.done', { blocks: tape.blocks.length });
+}
+
+function startLoad(){
+  if (!tape.blocks.length){ $('#footSys').textContent = 'no tape loaded'; return; }
+  state.running = true;
+  state.ts = 0; state.edges = 0;
+  $('#statusText').textContent = 'LOADING · ' + tape.name;
   $('#statusDot').className = 'status-dot';
-  $('#cBlock').textContent = 'HEADER';
-  $('#hexBase').textContent = 'HEADER';
+  beginBlock(0);
 }
 function stopLoad(){
   state.running = false;
@@ -591,57 +663,49 @@ function step(tsAdvance){
         engine.halfPeriod = T_PILOT;
         setAudioFreq(807);
       } else if (engine.phase === 'SYNC'){
-        // emit sync-lo then sync-hi, then advance to header
+        // one SYNC_LO then one SYNC_HI, then switch to byte streaming
         if (engine.phaseTs < T_SYNC_LO + T_SYNC_HI){
           engine.halfPeriod = engine.phaseTs < T_SYNC_LO ? T_SYNC_LO : T_SYNC_HI;
         } else {
-          // header starts
-          engine.blockIdx = 0;
+          const block = tape.blocks[tape.idx];
           engine.bytesPos = 0; engine.bitPos = 7;
-          engine.currentByte = HEADER[0];
-          const totalBits = HEADER.length * 8;
-          setPhase('HEADER', totalBits * 2 * T_BIT0 /* approx */);
-          $('#cBlock').textContent = 'HEADER';
-          $('#hexBase').textContent = 'HEADER';
-          state.decoded = []; state.done = 0;
+          engine.currentByte = block.bytes[0];
+          engine.toggleCounter = 0;
+          setPhase(block.isHeader ? 'HEADER' : 'DATA',
+                   block.bytes.length * 8 * 2 * T_BIT0 /* approx */);
           engine.halfPeriod = (engine.currentByte & 0x80) ? T_BIT1 : T_BIT0;
           continue;
         }
       } else if (engine.phase === 'HEADER' || engine.phase === 'DATA'){
-        // after both half-cycles of a bit, move to next bit
-        // we treat each toggle as one half-cycle; two toggles = one bit
-        const bytes = engine.phase === 'HEADER' ? HEADER : DATA;
-        // decide half-period based on current bit
+        const bytes = currentBlockBytes();
         const bitVal = (engine.currentByte >> engine.bitPos) & 1;
         engine.halfPeriod = bitVal ? T_BIT1 : T_BIT0;
-        // every second toggle, advance bit
         engine.toggleCounter = (engine.toggleCounter || 0) + 1;
         if (engine.toggleCounter % 2 === 0){
           engine.bitPos--;
           if (engine.bitPos < 0){
-            // byte done
+            // byte done — broadcast to any sibling listening for raw bytes
             state.decoded.push(engine.currentByte);
             state.done++;
             $('#byteLbl').textContent = hex(engine.currentByte, 2);
             $('#cByte').textContent = hex(engine.currentByte, 2);
             $('#cDone').textContent = state.done;
+            BUS.send('tape.byte', { byte: engine.currentByte, block: tape.idx });
             engine.bytesPos++;
             if (engine.bytesPos >= bytes.length){
-              if (engine.phase === 'HEADER'){
-                setPhase('PAUSE', 1000 * (CLOCK_HZ/1000));
-                $('#cBlock').textContent = 'PAUSE';
-                state.ear = 0;
-                setAudioGain(0);
-                continue;
-              } else {
+              // Pause between blocks; after the pause we either begin
+              // the next block or finish. If this was the last block,
+              // keep a tiny tail then stop.
+              const isLast = tape.idx >= tape.blocks.length - 1;
+              if (isLast){
                 setPhase('DONE', 0);
-                state.running = false;
-                $('#statusText').textContent = 'LOADED';
-                $('#statusDot').className = 'status-dot idle';
-                $('#cBlock').textContent = 'DONE';
-                setAudioGain(0);
+                finishLoad();
                 continue;
               }
+              setPhase('PAUSE', 1000 * (CLOCK_HZ/1000));
+              state.ear = 0;
+              setAudioGain(0);
+              continue;
             }
             engine.currentByte = bytes[engine.bytesPos];
             engine.bitPos = 7;
@@ -662,15 +726,8 @@ function step(tsAdvance){
       engine.halfPeriod = T_SYNC_LO; engine.halfRemaining = T_SYNC_LO;
       setAudioFreq(2624);
     } else if (engine.phase === 'PAUSE' && engine.phaseTs >= engine.phaseTotal){
-      // start data block with its own pilot
-      engine.blockIdx = 1;
-      engine.bytesPos = 0; engine.bitPos = 7;
-      engine.currentByte = DATA[0];
-      engine.halfPeriod = T_PILOT; engine.halfRemaining = T_PILOT;
-      setPhase('DATA', DATA.length * 8 * 2 * T_BIT0);
-      $('#cBlock').textContent = 'DATA';
-      $('#hexBase').textContent = 'DATA';
-      state.decoded = []; state.done = 0;
+      // advance to next block
+      beginBlock(tape.idx + 1);
       setAudioFreq(807);
     }
   }
@@ -735,6 +792,30 @@ requestAnimationFrame(loop);
 
 $('#btnLoad').addEventListener('click', startLoad);
 $('#btnStop').addEventListener('click', stopLoad);
+
+$('#btnFile').addEventListener('click', () => $('#tapeFile').click());
+$('#tapeFile').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  try {
+    const buf = await f.arrayBuffer();
+    const blocks = parseTAP(buf);
+    if (!blocks.length){ $('#footSys').textContent = 'no blocks in ' + f.name; return; }
+    stopLoad();
+    tape.blocks = blocks;
+    tape.name = f.name;
+    tape.idx = 0;
+    const totalBytes = blocks.reduce((n, b) => n + b.bytes.length, 0);
+    $('#footSys').textContent = `${f.name} · ${blocks.length} block(s) · ${totalBytes} B · press LOAD`;
+    // give a hint about the first header, if present
+    const h = describeHeader(blocks[0].bytes);
+    if (h) $('#footSys').textContent += ` · ${h.typeName} "${h.name}"`;
+  } catch (err){
+    $('#footSys').textContent = 'load failed: ' + (err && err.message || err);
+  } finally {
+    e.target.value = '';  // allow picking the same file again
+  }
+});
 
 /* ─── bus hooks ─── */
 BUS.on('kbd.press', d => {
